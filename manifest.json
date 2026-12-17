@@ -1,0 +1,9 @@
+{
+  "id": "yanshan-reading-lab",
+  "name": "砚山三模式漫游",
+  "version": "0.5.9",
+  "minAppVersion": "1.5.0",
+  "isDesktopOnly": false,
+  "author": "砚山测试库",
+  "description": "电脑与 iPad 共用的卷子精读、蒙题、考试、技巧宝典、考公词典和听复习。"
+}

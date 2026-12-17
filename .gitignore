@@ -1,0 +1,6 @@
+data.json
+collection.json
+*backup*.json
+*.zip
+.DS_Store
+.obsidian/
