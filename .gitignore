@@ -4,3 +4,5 @@ collection.json
 *.zip
 .DS_Store
 .obsidian/
+
+dist/
