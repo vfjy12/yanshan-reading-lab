@@ -196,16 +196,39 @@ function inside31(pts,x,y){
  }
  return inLoop
 }
-function precise31(pts,chars,notify){
- let hits=chars.filter(({x,y,h})=>inside31(pts,x,y)&&
-  (inside31(pts,x-h*.16,y)||inside31(pts,x+h*.16,y)))
- hits.sort((a,b)=>a.i-b.i||a.a-b.a)
- if(!hits.length){notify('圈内没有完整的字，请圈住字心');return []}
- if(hits.some((c,k)=>k&&(c.i!==hits[0].i||c.a!==hits[k-1].a+1||Math.abs(c.y-hits[0].y)>c.h*.72))){
-  notify('圈到了多行或分开的字，请缩小范围重圈');return []
+// Never bridge lines or disjoint fragments when converting a gesture to text offsets.
+function oneLine32(pts,hits,notify){
+ if(!hits.length){notify('请圈住要收的字');return []}
+ const ys=pts.map(p=>p[1]),xs=pts.map(p=>p[0])
+ const cy=(Math.min(...ys)+Math.max(...ys))/2,cx=(Math.min(...xs)+Math.max(...xs))/2
+ const groups=[]
+ for(let ch of [...hits].sort((a,b)=>a.i-b.i||a.a-b.a)){
+  let group=groups.at(-1),prev=group?.at(-1)
+  if(!prev||prev.i!==ch.i||prev.a+1!==ch.a||Math.abs(group[0].y-ch.y)>ch.h*.56||ch.x<prev.x-ch.h*.5)groups.push(group=[])
+  group.push(ch)
  }
- return hits
+ const score=g=>{
+  let first=g[0],last=g.at(-1)
+  return Math.abs(first.y-cy)/first.h+Math.abs((first.x+last.x)/2-cx)/Math.max(first.h,Math.max(...xs)-Math.min(...xs))*.35-Math.min(g.length,10)*.035
+ }
+ groups.sort((a,b)=>score(a)-score(b))
+ if(groups.length>1&&score(groups[1])-score(groups[0])<.13){notify('圈心在两处之间，请贴近要收的那行');return []}
+ return groups[0]
 }
+function precise31(pts,chars,notify){
+ // A short opening is bridged by the polygon's last-to-first edge.
+ return oneLine32(pts,chars.filter(({x,y,h})=>inside31(pts,x,y)&&
+  (inside31(pts,x-h*.16,y)||inside31(pts,x+h*.16,y))),notify)
+}
+
+
+
+
+
+
+
+
+
 function near31(points,x,y,r){
  for(let i=0;i<points.length;i++){
   let [a,b]=points[i],[c,d]=points[i-1]||points[i],dx=c-a,dy=d-b
@@ -238,8 +261,8 @@ function shape27(p){
  else if(Math.abs(x-edge)>threshold){turns++;dir=-dir;edge=x}
  }
  const enclosed=Math.abs(area)/2/Math.max(1,w*h),gap=Math.hypot((xs.at(-1)-xs[0])/Math.max(18,w),(ys.at(-1)-ys[0])/Math.max(18,h))
- if(p.length>=7&&w>=11&&h>=12&&gap<=.33&&enclosed>.48&&travel<2.65*w)return 'circle'
- if(p.length>=6&&w>=10&&h>=10&&gap<.87&&enclosed>.36&&travel<2.95*w)return 'openLoop'
+ if(p.length>=7&&w>=11&&h>=12&&gap<=.8&&enclosed>.435&&travel<2.75*w)return 'circle'
+ if(p.length>=6&&w>=10&&h>=10&&gap<1.02&&enclosed>.36&&travel<2.95*w)return 'openLoop'
  if(w>=10&&turns>=2&&travel>=2.25*w)return 'erase'
  if(w>=13&&turns===1&&Math.abs(xs.at(-1)-xs[0])<w*.48&&h<19)return 'double'
  if(w>18&&h>=5&&h<28){
@@ -294,26 +317,70 @@ function route27(ranges,points,form){
 
 let doodle29=false,tap29=null,gesture29=null,ignore29=0
 function classify29(points,chars,shape){
- let circle=shape==='circle',hits=[],body=[],foot=[],tops=[]
- for(let ch of chars){
- let {x,y,h}=ch
- if(circle){hits.push(ch);continue}
- let samples=[]
- for(let i=1;i<points.length;i++){
- let [a,b]=points[i-1],[c,d]=points[i]
- if(x<Math.min(a,c)-1||x>Math.max(a,c)+1)continue
- let yy=b+(d-b)*Math.max(0,Math.min(1,(x-a)/(c-a||1))),dy=(yy-y)/h
- if(dy>=-.49&&dy<.29)body.push(ch)
- if(dy>=.29&&dy<=.99)foot.push(ch)
- if(dy>=-.49&&dy<=.99)samples.push(dy)
+ if(shape==='circle')return {hits:chars,mode:'circle'}
+ if(!chars.length)return {hits:[],mode:'rub'}
+ const h=chars[0].h||18,ys=points.map(p=>p[1]),xs=points.map(p=>p[0])
+ const dy=Math.abs(ys.at(-1)-ys[0]),dx=Math.abs(xs.at(-1)-xs[0])
+ const height=Math.max(...ys)-Math.min(...ys)
+ const wave=shape==='wave'&&height<h*.85&&dy<Math.max(7,h*.36)
+ // A diagonal crosses baselines even if some samples happen to lie at the foot of a glyph.
+ const flat=dy<=Math.max(4,h*.26)&&dy<=Math.max(4,dx*.17)&&height<=Math.max(6,h*.4)
+ if(!flat&&!wave){
+  // Retain separate long horizontal runs in a continuous wrapped underline, ignoring the return sweep.
+  let runs=[],start=0
+  for(let k=1;k<=points.length;k++){
+   if(k<points.length&&Math.abs(points[k][1]-points[start][1])<=h*.24)continue
+   let span=points.slice(start,k)
+   if(span.length>1&&Math.abs(span.at(-1)[0]-span[0][0])>h*1.7)runs.push(span)
+   start=k
+  }
+  if(runs.length>=2&&height>h*1.25){
+   let hits=runs.flatMap(p=>foot32(p,chars,false).filter(c=>c.under).map(c=>c.ch))
+   if(hits.some(c=>Math.abs(c.y-hits[0].y)>h))return {hits:[...new Set(hits)],mode:'multi'}
+  }
+  return {hits:chars.filter(c=>near31(points,c.x,c.y,c.h*.53)),mode:'slash'}
  }
- if(samples.length)tops.push(samples.reduce((a,b)=>a+b,0)/samples.length)
- }
- let lower=tops.sort((a,b)=>a-b)[Math.floor(tops.length/2)]>=.29
- if(circle)return {hits,mode:'circle'}
- if(!lower)return {hits:[...new Set(body)],mode:'rub'}
- return {hits:[...new Set(foot.concat(shape==='wave'?body:[]))],mode:shape==='wave'?'wave':'line'}
+ const list=foot32(points,chars,wave)
+ let under=list.filter(x=>x.under)
+ if(shape==='erase'||under.length<list.length*.68)return {hits:list.filter(x=>!x.under).map(x=>x.ch),mode:'rub'}
+ if(!under.length)return {hits:[],mode:'rub'}
+ let row=under[Math.floor(under.length/2)].ch
+ return {hits:under.filter(x=>Math.abs(x.ch.y-row.y)<h*.55).map(x=>x.ch),mode:wave?'wave':'line'}
 }
+function foot32(pts,chars,wave){
+ const out=[]
+ for(let ch of chars){
+  let n=0,sum=0
+  for(let i=1;i<pts.length;i++){
+   let [x,y]=pts[i-1],[u,v]=pts[i]
+   if(ch.x<Math.min(x,u)-1||ch.x>Math.max(x,u)+1)continue
+   let at=y+(v-y)*Math.max(0,Math.min(1,(ch.x-x)/(u-x||1))),d=(at-ch.y)/ch.h
+   if(d>=-.5&&d<=.98){sum+=d;n++}
+  }
+  if(n)out.push({ch,under:sum/n>=(wave?.19:.34)})
+ }
+ return out
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 function pieces29(values){
  let a=[]
  for(let j=0;j<values.length;){
@@ -395,20 +462,31 @@ function toggle29(){
 }
 function undo29(){let a=lines29();if(a.length){a.pop();inkLayer29($('#surface'),a);save()}}
 function apply29(hits,mode){
- let by=new Map()
+ let by=new Map(),group32=Date.now().toString(36)
+ if(mode==='slash'){
+  // One note can have multiple paragraph ranges. Remove the note, never cut holes in its text.
+  const touched=state.notes.filter(n=>n.page===page&&n.s===step&&n.k!==2&&!n.entry&&
+    parts21(n).some(p=>hits.some(c=>c.i===p.i&&c.a>=p.a&&c.a<p.z)))
+  if(!touched.length)return
+  const groups=new Set(touched.map(n=>n.g).filter(Boolean))
+  snapshot()
+  state.notes=state.notes.filter(n=>n.page!==page||n.s!==step||n.k===2||n.entry||!touched.includes(n)&&!groups.has(n.g))
+  lastStroke=null;selected28=null;hideStroke();panel=false;update()
+  return
+ }
  for(let h of hits){if(!by.has(h.i))by.set(h.i,new Set());by.get(h.i).add(h.a)}
  let next=[],overlap=false
  if(mode!=='rub'&&tool===2)return queue21([...by].map(([i,set])=>({i,a:Math.min(...set),z:Math.max(...set)+1})))
  if(mode==='rub'&&window.wait25)return tell('正在收录，请稍后再擦除')
- for(let n of state.notes){
- if(tool===31&&n.entry||n.page!==page||n.s!==step||n.k===2&&mode!=='rub'){next.push(n);continue}
+ let inherited32=null;for(let n of state.notes){
+ if(mode==='rub'&&n.entry||n.page!==page||n.s!==step||n.k===2&&mode!=='rub'){next.push(n);continue}
  let parts=parts21(n),changed=false,rest=[]
  for(let p of parts){
  let set=by.get(p.i)
  if(!set){rest.push(p);continue}
  let cells=Array(p.z-p.a).fill(1)
  for(let j of [...set])if(j>=p.a&&j<p.z){
- cells[j-p.a]=0;changed=overlap=true
+ if(!inherited32)inherited32=n.g||group32;cells[j-p.a]=0;changed=overlap=true
 
  }
  for(let u of pieces29(cells))rest.push({i:p.i,a:p.a+u.a,z:p.a+u.z})
@@ -418,7 +496,7 @@ function apply29(hits,mode){
  for(let p of rest){
  let t=txt(p.i).slice(p.a,p.z).trim()
  if(!t)continue
- let item={...n,...p,t,parts:[p]}
+ let item={...n,g:n.g||inherited32,...p,t,parts:[p]}
  if(n.k===2&&n.entry){delete item.entry;item.pending=true}
  next.push(item)
  }
@@ -430,11 +508,11 @@ function apply29(hits,mode){
  if(mode!=='rub')for(let [i,set] of by){
  let cells=Array(txt(i).length).fill(0)
  for(let n of state.notes)if(n.page===page&&n.s===step&&[0,3,4].includes(n.k))for(let p of parts21(n))if(p.i===i)cells.fill(1,p.a,p.z)
- change29(cells,set,mode,tool===3?2:tool===1?3:0)
+ if(mode==='multi'&&tool===0){for(let j of set)cells[j]=1}else change29(cells,set,mode,tool===3?2:tool===1?3:0)
  for(let j=0;j<cells.length;j++)if(!set.has(j))cells[j]=0
  for(let {a,z,k} of pieces29(cells)){
  let t=txt(i).slice(a,z).trim()
- if(t)next.unshift({page,s:step,i,a,z,k:k===2?3:k===3?1:tool===4?4:0,t,parts:[{i,a,z}]})
+ if(t)next.unshift({g:inherited32||group32,page,s:step,i,a,z,k:k===2?3:k===3?1:tool===4?4:0,t,parts:[{i,a,z}]})
  }
  }
  state.notes=next;hideStroke();selected28=null;panel=false;update()
@@ -476,7 +554,7 @@ function beginPen(e){
  if(v.pointerId!==e.pointerId)return;push(v);s.onpointercancel();if(tool!==31&&tap21(e,v,points))return;clearPen()
  let xs=points.map(x=>x[0]),ys=points.map(x=>x[1]),L=Math.min(...xs),R=Math.max(...xs),T=Math.min(...ys),B=Math.max(...ys),mid=(T+B)/2
  let form=shape27(points),circle=tool!==31&&form==='circle'
- if(form==='openLoop'&&tool!==31)return tell('圈未闭合，请重新圈选')
+ if(form==='openLoop'&&tool!==31)return tell('请沿词语再多圈一点')
  if(circle&&tool!==2&&(state.manualCircle31||tool!==0))return tell('要圈词请先点「收词」')
  if(tool===31&&rubInk31(lines29(),s.getBoundingClientRect(),points)){inkLayer29(s,lines29());save();return}
  let hits=[],range=document.createRange();let chars=[]
@@ -493,7 +571,7 @@ function beginPen(e){
  }
  }}
  if(tool===31)return apply29(chars.filter(c=>near31(points,c.x,c.y,c.h*.68)),'rub')
- let result=classify29(points,circle?precise31(points,chars,tell):chars,form);hits=result.hits.sort((a,b)=>a.i-b.i||a.a-b.a);if(circle&&!hits.length)return
+ let result=classify29(points,circle?precise31(points,chars,tell):chars,form);if(tool===2&&result.mode==='slash')return;if(!circle&&tool===2)result.hits=oneLine32(points,result.hits,tell);hits=result.hits.sort((a,b)=>a.i-b.i||a.a-b.a);if(circle&&!hits.length)return
 
 
 
@@ -659,7 +737,7 @@ function addStroke(parts,k){clearPen();
  if(!t)return
  snapshot()
  if(merge)state.notes.splice(state.notes.indexOf(old),1)
- let x={page,s:step,...parts[0],parts,k,t}
+ let x={g:merge&&old.g||Date.now().toString(36),page,s:step,...parts[0],parts,k,t}
  state.notes=state.notes.filter(n=>!(n.page===page&&n.s===step&&n.k===k&&n.i===x.i&&n.a===x.a&&n.t===x.t))
  state.notes.unshift(x);panel=false;update();hideStroke();lastStroke=x
  let el=document.createElement('div');el.id='join20'

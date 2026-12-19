@@ -219,7 +219,7 @@ async function erase26(v,dir,id,word,keep,expected){
 
 function attachLex(view,frame,root,v,dir,respond,map,known,init){
  let thisWords23=init.saved.words23||[];view.remember23=words=>thisWords23=words;let lex=null,last=null,active=false,inline=false;const prefs=dir+'/collection.json'
- function back(){lex?.remove();lex=null;frame.style.display='block';active=false}
+ function back(){if(lex&&inline&&view.stage23!=null)respond({kind:"reviewBack32"});lex?.remove();lex=null;frame.style.display='block';active=false}
  async function open(payload,focus){
  let html=await v.adapter.read(dir+'/dictionary.html'),snap=await snapshot(v)
  inline=!!payload;let pref=await v.adapter.exists(prefs)?JSON.parse(await v.adapter.read(prefs)):{};last=snap;view.stage23=payload?.stage23;lex?.remove();lex=root.ownerDocument.createElement('iframe');lex.setAttribute('sandbox','allow-scripts allow-downloads');lex.title='考公词典'
@@ -649,10 +649,11 @@ if(root.ownerDocument?.createElement&&root.style&&root.ownerDocument.createEleme
  }
  const icons27=['book-open','landmark','library','history','notebook-text','file-text','pencil','clipboard-list','headphones','circle-help']
 
- async function page25(i,focus){
+ async function page25(i,focus,ok=false){
+ if(!ok&&[5,6,7].includes(visible)&&[0,1,2,3,4].includes(i)&&frame.style.display!=='none'){respond({kind:'leave32',target:i});return}
  this.closeLex?.()
  if(reader)reader.style.display='none'
- frame.style.display='block';select(i)
+ frame.style.display='block';if(![5,6,7].includes(i)||![5,6,7].includes(visible))select(i)
  if(i===4)return this.openLex(null,focus)
  if([0,1,2,3].includes(i)){
  frame.style.display='none'
@@ -670,6 +671,7 @@ if(root.ownerDocument?.createElement&&root.style&&root.ownerDocument.createEleme
  select(5);root.appendChild(rail)
  let listener=ev=>{
  let a=ev.data
+ if(ev.source===frame.contentWindow&&a?.kind==='go32'&&[0,1,2,3,4].includes(a.target)){page25.call(this,a.target,null,true).catch(err=>new Notice(err.message));return}
  if(ev.source===frame.contentWindow&&a?.kind==='active25'&&frame.style.display!=='none'&&visible!==8)select([5,6,7,2][a.n]??5)
  if(!reader||ev.source!==reader.contentWindow)return
  if(a?.kind==='back27'){reader.style.display='none';frame.style.display='block';select(5);respond({kind:'nav25',ref:a.ref});return}
