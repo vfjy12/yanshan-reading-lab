@@ -1,6 +1,6 @@
 const fs=require('node:fs')
 const read=f=>fs.readFileSync(f,'utf8')
-const files=['app.html','dictionary.html','index.json']
+const files=['reader.html','app.html','dictionary.html','index.json']
 let js=read('main.js')
 for(const f of files){
  const expr="v.adapter.read(dir+'/"+f+"')"
