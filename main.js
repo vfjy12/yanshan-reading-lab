@@ -1,7 +1,247 @@
 const {Plugin,ItemView,Notice,parseYaml}=require('obsidian')
 const {Platform,arrayBufferToBase64}=require('obsidian')
+/*web30*/
+function original37(root,v,url,reply){
+ site34(url)
+ const doc=root.ownerDocument,box=doc.createElement('div'),web=doc.createElement('webview')
+ if(!Platform.isDesktopApp)return reply({kind:'read37',url})
+ box.style.cssText='position:absolute;inset:0;z-index:120;background:var(--background-primary);display:flex;flex-direction:column'
+ const bar=doc.createElement('div'),status=doc.createElement('span')
+ bar.style.cssText='display:flex;align-items:center;gap:8px;padding:10px;flex-wrap:wrap'
+ status.style.cssText='flex:1;min-width:75px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:13px'
+ function button(label,fn){let btn=doc.createElement('button');btn.textContent=label;btn.onclick=fn;bar.append(btn);return btn}
+ let current=url,busy=false,loading=true,failed=false
+ const close=()=>box.remove()
+ button('‹ 返回',close)
+ button('上一页',()=>{if(web.canGoBack())web.goBack()})
+ bar.append(status)
+ button('正文模式',()=>{try{site34(current);close();reply({kind:'read37',url:current})}catch(err){new Notice(err.message)}})
+ let btn=button('下载本页',async()=>{
+ if(busy||loading)return
+ let address=web.getURL()
+ busy=true;sync()
+ try{
+ let page=await fetch34(address,doc)
+ if(!box.isConnected||web.getURL()!==address||loading)throw Error('网页已切换，请重新下载')
+ let path=await save34(v,page)
+ reply({kind:'refreshBooks37'})
+ new Notice('已保存至 '+path,6500)
+ }catch(err){new Notice('未保存：'+err.message,8000)}
+ finally{busy=false;sync()}
+ })
+ btn.className='mod-cta'
+ function sync(){
+ let ok=true
+ try{site34(current)}catch{ok=false}
+  status.textContent=busy?'正在保存…':failed?'官网未能载入，可用「正文模式」或在外部浏览器打开':loading?'载入官网…':ok?web.getTitle()||current:'仅支持资料馆收录的官网'
+ status.title=current;btn.disabled=busy||loading||!ok
+ }
+ web.setAttribute('partition','yanshan-official-37')
+ web.setAttribute('webpreferences','contextIsolation=yes,sandbox=yes,nodeIntegration=no')
+ web.style.cssText='flex:1;min-height:0;width:100%;display:flex'
+  web.addEventListener('did-start-loading',()=>{failed=false;loading=true;sync()})
+ web.addEventListener('did-stop-loading',()=>{current=web.getURL()||url;loading=false;sync()})
+ web.addEventListener('did-navigate-in-page',ev=>{if(ev.isMainFrame){current=ev.url;sync()}})
+  web.addEventListener('did-fail-load',ev=>{if(ev.isMainFrame&&ev.errorCode!==-3&&box.isConnected){loading=false;failed=true;sync();new Notice('官网未能载入：'+ev.errorDescription+'。可改用正文模式或外部浏览器。',9000)}})
+  button('外部浏览器',()=>{site34(current);require('electron').shell.openExternal(current)})
+  web.addEventListener('will-navigate',ev=>{try{site34(ev.url)}catch{ev.preventDefault();new Notice('此站点未列入官网卡片，请复制链接到外部浏览器打开')}})
+  web.addEventListener('new-window',ev=>{ev.preventDefault();try{site34(ev.url);web.loadURL(ev.url)}catch{new Notice('此链接未列入官网卡片')}})
+  web.addEventListener('dom-ready',()=>{web.executeJavaScript("if(!window.__yanshanLinks30){window.__yanshanLinks30=true;document.addEventListener('click',function(e){var a=e.target.closest&&e.target.closest('a[href]');if(a&&a.target&&a.target!=='_self'&&/^https?:/.test(a.href)){a.target='_self';}},true);}").catch(()=>{})})
+ web.src=url;box.append(bar,web);root.append(box);if(typeof web.getURL!=='function'){close();return reply({kind:'read37',url})}sync()
+}
+
+const sites34=[['中国政府网','https://www.gov.cn/zhengce/','政策文件 · 政府工作报告'],['中国共产党新闻网','https://cpc.people.com.cn/','党史 · 重要会议'],['求是网','https://www.qstheory.cn/','理论文章 · 重要讲话'],['共产党员网','https://www.12371.cn/','党内法规 · 学习资料'],['新华社','https://www.news.cn/politics/','时政 · 权威发布'],['全国人大网','https://www.npc.gov.cn/','法律 · 人大会议'],['中央党史和文献研究院','https://www.dswxyjy.org.cn/','党史 · 文献'],['人民网','https://politics.people.com.cn/','时政 · 评论']]
+function site34(url){
+ let u=new URL(url)
+ if(!/^https?:$/.test(u.protocol)||u.username||u.password||u.port)throw Error('请使用官网公开链接')
+ let h=u.hostname
+ let site=sites34.find(([,link])=>{let d=new URL(link).hostname.replace(/^www\./,'');return h===d||h.endsWith('.'+d)})
+ if(!site)throw Error('此链接未列入官网卡片，可以通过「收录政府文章」导入正文')
+ return site
+}
+function direct34(url,hops=0){
+ site34(url)
+ if(!url.startsWith('https://')||hops>4)throw Error('链接跳转不受支持')
+ return new Promise((resolve,reject)=>{
+  let req=require('https').get(url,{headers:{Accept:'text/html','Accept-Encoding':'identity'}},res=>{
+   if([301,302,303,307,308].includes(res.statusCode)&&res.headers.location){
+    res.resume()
+    try{resolve(direct34(new URL(res.headers.location,url).href,hops+1))}catch(err){reject(err)}
+    return
+   }
+   let size=0,chunks=[]
+   res.on('data',x=>{size+=x.length;if(size>8000000)res.destroy(Error('网页过大'));else chunks.push(x)})
+   res.on('error',reject)
+   res.on('end',()=>resolve({status:res.statusCode,arrayBuffer:Buffer.concat(chunks),url}))
+  })
+  req.setTimeout(12000,()=>req.destroy(Error('读取超时')))
+  req.on('error',reject)
+ })
+}
+async function fetch34(url,doc){
+ let site=site34(url)
+ let res
+ try{res=await require('obsidian').requestUrl({url,method:'GET',throw:false})}
+ catch(err){
+  if(!Platform.isDesktopApp||!url.startsWith('https://'))throw err
+  res=await direct34(url);url=res.url;site=site34(url)
+ }
+ if(res.status!==200)throw Error('站点返回 '+res.status+'，可从原网页复制正文导入')
+ let buf=res.arrayBuffer
+ if(buf.byteLength>8000000)throw Error('网页过大，请导入正文')
+ let text=new TextDecoder().decode(buf)
+ if(/charset\s*=\s*["']?(gbk|gb2312|gb18030)/i.test(text.slice(0,3000)))text=new TextDecoder('gb18030').decode(buf)
+ const tpl=doc.createElement('template')
+ tpl.innerHTML=text
+ let root=tpl.content
+ root.querySelectorAll('script,style,object,embed,iframe,svg,form,link,noscript,video,audio').forEach(el=>el.remove())
+ let clean=s=>(s||'').replace(/\s+/g,' ').trim()
+ let title=clean(root.querySelector('h1')?.textContent)||clean(root.querySelector('title')?.textContent)||site[0]
+ let links=new Map()
+ for(let a of root.querySelectorAll('a[href]')){
+  let label=clean(a.textContent);if(label.length<2)continue
+  try{let href=new URL(a.getAttribute('href'),url).href;site34(href);if(href!==url)links.set(href,label.slice(0,140))}catch{}
+ }
+ let article=root.querySelector('#font_area .word,#UCAP-CONTENT,.TRS_Editor,#zoom,.article-content,.article_text,.content-article,.articleContent,article,.main-aticle,.text_con,.pages_content')||root.querySelector('.txt,.text,.content')||root
+ article.querySelectorAll('nav,footer,header,aside').forEach(x=>x.remove())
+  const rich30=article30(article,url)
+  const published=clean(root.querySelector('meta[name="PubDate"],meta[name="pubdate"],meta[property="article:published_time"]')?.getAttribute('content')||root.querySelector('.pages-date,.pubtime,.publish-time,time')?.textContent).match(/(?:19|20)\d{2}[-年/.]\d{1,2}[-月/.]\d{1,2}/)?.[0]||''
+ let paragraphs=[...article.querySelectorAll('p,h2,h3,li')].filter(x=>!x.querySelector('p,li')&&!x.closest('a')&&!x.querySelector('a:only-child')).map(x=>clean(x.textContent)).filter(x=>x.length>1)
+ if(!paragraphs.length&&article!==root)paragraphs=article.textContent.split('\n').map(clean).filter(Boolean)
+ if(!paragraphs.length&&!links.size)throw Error('站点没有提供可读正文，可用「收录政府文章」手动导入')
+  return {url,title:title.slice(0,180),source:site[0],paragraphs,links:[...links].slice(0,500),...rich30,published}
+}
+async function save34(v,page){
+ let year=String(page.published||'').match(/(?:19|20)\d{2}/)?.[0]||new URL(page.url).pathname.match(/(?:19|20)\d{2}/)?.[0]||'待定年份'
+ let dir='资料馆/'+site34(page.url)[0]+'/'+year,name=page.title.replace(/[\\/:*?"<>|#\[\]^]/g,' ').trim().replace(/[. ]+$/,'').slice(0,90)
+ if(!name||!page.paragraphs.length)throw Error('请选择有正文的文章')
+ let path=dir+'/'+name+'.md',old=v.getAbstractFileByPath(path)
+ if(old){if(FM(await v.read(old)).source===page.url)return path;throw Error('已有同名文件，未覆盖，请先检查 '+path)}
+ await folders30(v,dir)
+ const rich=page.markdown?await assets30(v,page,dir+'/附件/'+name):null
+ let raw=['---','type: yanshan_web','source: '+JSON.stringify(page.url),'title: '+JSON.stringify(page.title),'published: '+JSON.stringify(page.published||''),'cssclasses: [yanshan-web-article]','---','# '+page.title,'','> 来源：'+site34(page.url)[0]+(page.published?' · '+page.published:''),'','[原文链接](<'+page.url+'>)','',rich?rich.markdown:page.paragraphs.map(x=>x.replace(/([\\[\]<>*#_!])/g,'\\$1')+'\n').join('\n')].join('\n')
+ if(rich?.warnings.length)new Notice(rich.warnings.length+' 张图片保留原始链接，未能本地下载；正文正常保存。',6500)
+ await v.create(path,raw);return path
+}
+async function books34(v){
+ let out=[]
+ for(let f of v.getMarkdownFiles().filter(f=>f.path.startsWith('资料馆/')&&f.path!==meetingFile33)){
+  let body=await v.cachedRead(f)
+  if(/^资料馆\/粘贴收集\//.test(f.path)){let parts=body.split(/\r?\n/).filter(x=>x.trim()&&!x.startsWith('# '));if(parts.length)out.push({id:'web:'+f.path,path:f.path,name:parts[0].slice(0,44),url:parts.length===1?webUrl(parts[0]):'',meta:f.path.split('/')[2],chapters:[['正文',parts]]});continue}
+  if(!body.startsWith('---\ntype: yanshan_web')&&!body.startsWith('---\r\ntype: yanshan_web'))continue
+  try{
+   let fm=FM(body),url=fm.source,meta=site34(url)[0]
+    let paragraphs=body.replace(/^---[\s\S]*?\n---\s*/,'').replace(/^# .+\r?\n/,'').replace(/^> 来源：.*$/m,'').replace(/^\s*\[原文链接\].*$/m,'').split(/\r?\n/).filter(x=>x.trim()).map(x=>x.replace(/\\([\\[\]<>*#_!])/g,'$1'))
+   if(fm.cssclasses?.includes?.('yanshan-web-article')){
+    const plain=s=>s.replace(/!\[[^\]]*\]\([^)]+\)/g,'').replace(/\[([^\]]+)\]\([^)]+\)/g,'$1').replace(/^#{1,6}\s+/,'').replace(/\*\*([^*]+)\*\*/g,'$1').replace(/\*([^*]+)\*/g,'$1').replace(/^[-*]\s+/,'• ').replace(/^[|]?[\s:|-]+[|]$/,'')
+    paragraphs=paragraphs.map(plain).filter(x=>x.trim())
+   }
+   out.push({id:'web:'+f.path,path:f.path,name:fm.title||f.basename,url,meta,chapters:[['正文',paragraphs]]})
+  }catch{}
+ }
+ return out
+}
+async function image34(v,n,exact){
+ if(typeof n!=='string'||!n||n.length>550)return ''
+ let name=n
+ try{name=decodeURIComponent(n)}catch{}
+ name=name.replace(/\\/g,'/').split(/[?#|]/)[0].split('/').pop().trim()
+ if(!/\.(?:png|jpe?g|gif|webp|bmp|avif)$/i.test(name))return ''
+ let file=exact
+ if(!file)for(let dir of ['题库图片/题目图/','题库图片/公式图/','题库图片/',''])if(file=v.getAbstractFileByPath(dir+name))break
+ if(!file){let matches=v.getFiles().filter(x=>x.name.normalize().toLowerCase()===name.normalize().toLowerCase());if(matches.length===1)file=matches[0]}
+ if(!file)return ''
+ let buf=await v.readBinary(file)
+ let encoded
+ if(typeof arrayBufferToBase64==='function')encoded=arrayBufferToBase64(buf)
+ else{let bytes=new Uint8Array(buf),s='';for(let i=0;i<bytes.length;i+=8192)s+=String.fromCharCode(...bytes.subarray(i,i+8192));encoded=btoa(s)}
+ return 'data:image/'+name.split('.').pop().toLowerCase().replace(/^jpg$/,'jpeg')+';base64,'+encoded
+}
+
+function appendDef34(raw,text){
+ let s=String(text||'').replace(/\s+/g,' ').trim()
+ if(!s)return raw
+ if(s.length>5000)throw Error('释义过长，请分段补充')
+ if(!/^## 释义\r?$/m.test(raw))return raw.trimEnd()+'\n\n## 释义\n'+s+'\n'
+ return raw.replace(/(^## 释义\r?\n?)([\s\S]*?)(?=^## |(?![\s\S]))/m,(all,h,body)=>{
+  if(body.trim().split(/\r?\n/).includes(s))return all
+  return '## 释义\n'+(body.trim()?body.trimEnd()+'\n':'')+s+'\n\n'
+ })
+}
+
 const ios59=!!Platform?.isIosApp,win59=!Platform?.isMobile&&typeof process!=='undefined'&&process.platform==='win32'
 const TYPE='yanshan-reading-lab'
+const meetingFile33='资料馆/中共重要会议词条集.md'
+function seeds33(){
+ let names=['中共一大','中共二大','中共三大','中共四大','中共五大','中共六大','中共七大','中共八大','中共九大','中共十大','中共十一大','中共十二大','中共十三大','中共十四大','中共十五大','中共十六大','中共十七大','中共十八大','中共十九大','中共二十大']
+ let list=names.map(n=>n+' | 党的'+n.slice(2)+' | 中国共产党第'+n.slice(2,-1)+'次全国代表大会'+(names.indexOf(n)>=13?' | '+n.slice(2):''))
+ for(let n of names.slice(5))for(let k of '一二三四五六七')if(n!=='中共二十大'||'一二三四'.includes(k))list.push(n.slice(2,-1)+'届'+k+'中全会 | 第'+n.slice(2,-1)+'届中央委员会第'+k+'次全体会议')
+ return '# 中共重要会议词条集\n\n每行一个会议，用竖线分隔别名。保存后，在资料馆点刷新汇总。\n\n'+[...list,'八七会议','古田会议','遵义会议','瓦窑堡会议','洛川会议','中共七届二中全会（西柏坡会议） | 西柏坡会议','中央经济工作会议','中央农村工作会议','中央政治局会议','中央全面深化改革委员会会议','全国宣传思想文化工作会议','中央外事工作会议','中央金融工作会议'].map(x=>'- '+x).join('\n')
+}
+async function terms33(v){
+ if(!v.getAbstractFileByPath('资料馆'))await v.createFolder('资料馆')
+ return v.getAbstractFileByPath(meetingFile33)||await v.create(meetingFile33,seeds33())
+}
+async function scan33(v,articles,progress,trial=null){
+ const file=trial?v.getAbstractFileByPath(meetingFile33):await terms33(v),terms=[],rows=[],seen=new Set(),files=v.getMarkdownFiles(),history=[],meetings=[],entries=[]
+ function term(kind,name,aliases=[]){
+  if(!name)return
+  const keys=[...new Set([name,...aliases].map(s=>String(s).trim()).filter(s=>s.length>=2))]
+  if(!keys.length)return
+  terms.push({kind,name,keys});(kind===1?meetings:history).push(name)
+ }
+ for(let line of (file?await v.read(file):seeds33()).split(/\r?\n/)){
+  if(!/^\s*[-*]\s+/.test(line))continue
+  let [n,...a]=line.replace(/^\s*[-*]\s+/,'').replace(/\[\[|\]\]/g,'').split(/[|｜]/).map(s=>s.trim());term(1,n,a)
+ }
+ for(let f of files.filter(x=>/^考公词典\/(?:.*\/)?(?:历史|历史事件|中国历史|中共重要会议|党的重要会议|重要会议)\//.test(x.path))){
+  let raw=await v.cachedRead(f),fm=FM(raw)||{},aliases=fm.aliases||fm.alias||[]
+  if(!f.path.includes('重要会议/'))entries.push({name:String(fm.title||f.basename),path:f.path})
+  let block=raw.match(/^aliases:\s*\r?\n((?:[ \t]*- .+(?:\r?\n|$))+)/m)
+  if(block)aliases=block[1].trim().split(/\r?\n/).map(x=>x.replace(/^\s*- /,'').replace(/^["']|["']$/g,''))
+  term(/重要会议\//.test(f.path)?1:2,String(fm.title||f.basename),[f.basename,...(Array.isArray(aliases)?aliases:String(aliases).split(/[,，、]/))])
+ }
+ const byFirst=new Map()
+ for(let t of terms)for(let k of t.keys){if(!byFirst.has(k[0]))byFirst.set(k[0],[]);byFirst.get(k[0]).push([k,t])}
+ function extract(body,path,title,part,why=false){
+  for(let sentence of body.replace(/<br\s*\/?>/gi,'\n').split(/(?<=[。！？])(?=[^”’])|\n+/)){
+   let s=sentence.trim();if(!s)continue
+   let matches=new Map()
+   for(let i=0;i<s.length;i++)for(let [k,t] of byFirst.get(s[i])||[]){
+    if(!s.startsWith(k,i)||/[十一二三四五六七八九]/.test(s[i-1]||'')&&/^[十一二三四五六七八九]/.test(k))continue
+    if(!matches.has(t.name))matches.set(t.name,{...t,i})
+   }
+   let ms=[...matches.values()].filter(t=>t.kind===1)
+   function push(kind,name,i){
+    let start=Math.max(0,i-100),text=(start?'…':'')+s.slice(start,i+240)+(s.length>i+240?'…':'')
+    let key=JSON.stringify([kind,name,path,part,text]);if(seen.has(key))return;seen.add(key)
+    let dates=[...s.matchAll(/(1\d{3}|20\d\d)年(?:\s*(1[0-2]|0?[1-9])月(?:\s*(3[01]|[12]\d|0?[1-9])日)?)?/g)]
+    let d=dates.length===1&&!s.includes('公元前')?dates[0]:null
+    rows.push({kind,name,path,title,part,text,date:d?.[0]||'',sort:d?+d[1]*10000+(+d[2]||0)*100+(+d[3]||0):99999999})
+   }
+   for(let t of matches.values())push(t.kind,t.name,t.i)
+   if(why&&s.includes('习近平')&&/习近平.{0,90}(?:指出|强调|提出|表示|说|要求|讲话|阐述|谈到|认为|寄语|阐明|明确|：“)/.test(s))push(0,ms.length===1?ms[0].name:'会议待考',s.indexOf('习近平'))
+  }
+ }
+ if(trial){extract(trial.text,'','试匹配','原文',true);return {rows,terms}}
+ let docs=files.filter(f=>f.path!==meetingFile33&&!f.path.startsWith('考公词典/'))
+ for(let i=0;i<docs.length;i+=12){
+  await Promise.all(docs.slice(i,i+12).map(async f=>{
+   let raw=await v.cachedRead(f),body=raw.split(recMark)[0].replace(/^---\r?\n[\s\S]*?\n---\s*/,'')
+   if(/^题库\//.test(f.path)||/^(?:entity_type|note_type|type):\s*["']?question\b/m.test(raw)){
+    let why=body.split(/^##[ \t]+(?:官方)?解析[ \t]*\r?$/m)[1]?.split(/^## /m)[0]||body.split(/^\?\s*$/m)[1]?.split(/^## /m)[0]||''
+    let title=body.match(/^# (.+)/m)?.[1]||f.basename
+    extract(body.split(/^\?\s*$|^## (?:官方)?解析\s*$/m)[0].replace(/^# .+$/gm,''),f.path,title,'题面 · 含干扰项')
+    extract(why.replace(/\*\*/g,''),f.path,title,'解析',true)
+   }else extract(body,f.path,f.basename,'原文',true)
+  }))
+  if(i%240===0){progress(i,docs.length);await new Promise(r=>setTimeout(r,0))}
+ }
+ for(let x of articles)extract(x.body,'@'+x.id,x.name,'圈读原文',true)
+ rows.sort((a,b)=>a.sort-b.sort||a.name.localeCompare(b.name,'zh')||a.path.localeCompare(b.path))
+ return {rows,history,meetings,entries,at:Date.now(),total:docs.length+articles.length}
+}
+
 const trimRefs=text=>text.replace(/\n?<!-- ys:refs -->[\s\S]*?<!-- \/ys:refs -->\n?/g,'\n')
 const FM=s=>parseYaml(s.match(/^---\r?\n([\s\S]*?)\r?\n---/)?.[1]||'{}')
 const clean=s=>String(s).replace(/[\r\n]+/g,' ').replaceAll('<!--','‹!–')
@@ -27,7 +267,7 @@ function prepareTemplate(raw,refs){
  let a=byChapter.get(chapter)||[],matched=marker?a.filter(x=>x.label===marker):a
  if(!matched.length)return
  byChapter.set(chapter,a.filter(x=>!matched.includes(x)))
- result.push('<!-- ys:refs -->',...matched.map(x=>'> [['+x.target+'|'+clean(x.title)+' · '+x.pos+']]　'+clean(x.label)+'　'+clean(x.txt).slice(0,180)),'<!-- /ys:refs -->')
+ result.push('<!-- ys:refs -->',...[...new Map(matched.map(z=>[JSON.stringify([z.target,z.pos,z.label,z.txt]),z])).values()].map(x=>'> [['+x.target+'|'+clean(x.title)+' · '+x.pos+']]　'+clean(x.label)+'　'+clean(x.txt).replaceAll('[[','［［').replaceAll(']]','］］')),'<!-- /ys:refs -->')
  }
  for(let line of lines){
  if(/^(\x60{3,}|~{3,})/.test(line))fence=!fence
@@ -154,6 +394,7 @@ async function collect23(v,dir,init,items,article=false){
  let raw=before?.raw??['---','type: lexicon','id: '+x.id,'title: '+JSON.stringify(t),'review_enabled: '+!!x.review,'---','# '+t,'',...keys.flatMap(h=>['## '+h,h==='释义'?String(item.def||'').replace(/\r?\n/g,' '):'',''])].join('\n')
  c={path:target,old:before?.raw??null,next:raw};changes.set(target,c)
  }
+ if(item.def)c.next=appendDef34(c.next,item.def)
  let where=j===-1?'题干':j===-2?'问题':'选项'+'ABCD'[j]
  let line=article?'':'- [['+path.slice(0,-3)+'|'+init.papers[k].title+' · 第 '+row[8]+' 题 · '+where+']]　'+quote.replace(/\r?\n/g,' ')
  if(article)line='- 圈读 · '+clean(item.title).replace(/[\[\]]/g,'')+' · '+t
@@ -400,6 +641,79 @@ async function banks58(v,init,known,root,legacyRows){
 }
 
 
+// Shared, editable Markdown. Only the marked section belongs to the reading view.
+function notePath41(type){
+ return '题型笔记/'+encodeURIComponent(type).replace(/(?:%[89A-F][0-9A-F])+/gi,s=>decodeURIComponent(s)).replace(/[. ]+$/g,s=>'%2E'.repeat(s.length))+'.md'
+}
+function blank41(){return {thought:'',guess:'',pits:[]}}
+function sameNote41(a,b){
+ const keys=['thought','guess','pits','name','text','links','id','title']
+ return JSON.stringify(a,keys)===JSON.stringify(b,keys)
+}
+function md41(t){
+ const text=value=>{
+  if(typeof value!=='string'||/<!--\s*\/?ys:personal|^# (?:蒙题思路|坑点)$|^## #|^  - \[\[/m.test(value))throw Error('题型笔记中含有保留的标题或标记，请调整后再保存')
+  return value
+ }
+ const out=['<!-- ys:personal -->','# 个人思路',text(t.thought),'','# 蒙题思路',text(t.guess),'','# 坑点']
+ let names=new Set()
+ for(let p of t.pits){
+  if(!p.name||/[\r\n]/.test(p.name)||names.has(p.name))throw Error('坑点标签为空或重复')
+  names.add(p.name)
+  out.push('','## #'+text(p.name),text(p.text))
+  for(let link of p.links){
+   if(!link.id.endsWith('.md')||/[\n\r|\[\]]/.test(link.id))throw Error('原题链接无效')
+   out.push('  - [['+link.id.slice(0,-3)+'|'+link.title.replace(/[\r\n|\[\]]/g,' ')+']]')
+  }
+ }
+ return out.concat('<!-- /ys:personal -->').join('\n')
+}
+function read41(raw){
+ if(raw==null)return blank41()
+ let chunks=raw.replace(/\r\n/g,'\n').split(/<!-- \/?ys:personal -->/)
+ if(chunks.length===1)return blank41()
+ let block='<!-- ys:personal -->'+chunks[1]+'<!-- /ys:personal -->'
+ let match=block.match(/^<!-- ys:personal -->\n# 个人思路\n([\s\S]*?)\n\n# 蒙题思路\n([\s\S]*?)\n\n# 坑点([\s\S]*)\n<!-- \/ys:personal -->$/)
+ if(!match||chunks.length!==3)throw Error('题型笔记结构已变化，请检查原文')
+ let t={thought:match[1],guess:match[2],pits:[]}
+ for(let part of match[3].split('\n\n## #').slice(1)){
+  let [name,...lines]=part.split('\n'),links=[],m
+  while(lines.length&&(m=lines.at(-1).match(/^  - \[\[([^|\]]+)\|([^\]]*)\]\]$/))){
+    links.unshift({id:m[1]+'.md',title:m[2]});lines.pop()
+  }
+  t.pits.push({name,text:lines.join('\n'),links})
+ }
+ if(md41(t)!==block)throw Error('题型笔记内有未识别的内容，未覆盖')
+ return t
+}
+
+async function loadNotes41(v,init){
+ const paths=new Map()
+ init.notes41={}
+ init.errors41={}
+ for(let type of new Set(init.banks.flat().map(x=>x[0]))){
+  let path=notePath41(type)
+  try{
+   let file=v.getAbstractFileByPath(path),raw=file?await v.read(file):null
+   init.notes41[type]=read41(raw)
+   paths.set(path,{type,raw})
+  }catch(error){init.errors41[type]=error.message}
+ }
+ return paths
+}
+function changeNote41(notes,x){
+ let known=notes.get(x.path)
+ if(!known||known.type!==x.typeNote)throw Error('题型笔记路径不匹配')
+ let old=known.raw,actual=read41(old)
+ if(!sameNote41(x.base41,actual))throw Error('题型笔记与草稿存在冲突，请先检查 '+x.path)
+ let block=md41(x.value41)
+ if(old?.includes('\r\n'))block=block.replace(/\n/g,'\r\n')
+ let next=old==null?'---\ntype: yanshan_personal\nquestion_type: '+JSON.stringify(known.type)+'\n---\n\n'+block+'\n':
+ old.includes('<!-- ys:personal -->')?old.replace(/<!-- ys:personal -->[\s\S]*?<!-- \/ys:personal -->/,()=>block):old+'\n\n'+block+'\n'
+ read41(next)
+ return {path:x.path,old,next}
+}
+
 class Study extends ItemView{
  constructor(leaf,plugin){super(leaf);this.plugin=plugin;this.queue=Promise.resolve()}
  getViewType(){return TYPE}
@@ -422,6 +736,7 @@ class Study extends ItemView{
  return true
  }
  if(!await mount58())return
+ const notes41=await loadNotes41(v,init)
 
  function relocate(obj){
  if(!obj)return
@@ -526,7 +841,7 @@ async function listReview(){
 viewBridge(this)
 function viewBridge(view){view.listen=()=>listReview();if(view.pendingReview)frame.addEventListener('load',()=>listReview(),{once:true})}
 
- const execute=async msg=>{
+ const execute=async (msg,answer=respond)=>{
  if(msg.kind==='section57'){
  let {path,heading,body,expected,add}=msg
  if(!templates.includes(path)||!known.has(path)||!path.startsWith('技巧/'))throw Error('请刷新技巧后重试')
@@ -559,7 +874,7 @@ function viewBridge(view){view.listen=()=>listReview();if(view.pendingReview)fra
  await v.adapter.write(dir+'/section-backup.json',JSON.stringify({path,old,time:Date.now()}))
  await applyBatch(v,[{path,old,next}])
  known.set(path,next)
- return respond({kind:'sectionSaved57',path,heading,raw:trimRefs(next)})
+ return answer({kind:'sectionSaved57',path,heading,raw:trimRefs(next)})
 }
 
  
@@ -576,6 +891,7 @@ function viewBridge(view){view.listen=()=>listReview();if(view.pendingReview)fra
  respond({kind:'noteBody',path:msg.path,raw});return
  }
  if(msg.kind==='library')return listReview()
+ if(msg.kind==='def34'){let old=(await snapshot(v)).known.get(msg.id);if(!old)throw Error('词条已移动或删除');let next=appendDef34(old.raw,msg.text);if(next!==old.raw){let writes=[{path:old.path,old:old.raw,next}];await v.adapter.write(dir+'/collection-backup-'+Date.now()+'.json',JSON.stringify(writes));await applyBatch(v,writes)}respond({kind:'defOK34'});return}
  if(msg.kind==='speak')return speak(msg)
  if(msg.kind==='silence')return silence()
  if(msg.kind==='unlink26'){try{let word=msg.word;await erase26(v,dir,word.id,word,msg.keep);respond({kind:'removed26',word,id:word.id})}catch(err){respond({kind:'fail23',message:err.message})}return}
@@ -584,11 +900,12 @@ function viewBridge(view){view.listen=()=>listReview();if(view.pendingReview)fra
  return
  }
  if(msg.kind==="lexicon"){let a=msg.payload;if(a&&map.q[a.paper]?.[a.i]){a.path=map.q[a.paper][a.i];a.title=init.papers[a.paper].title;a.no=init.banks[a.paper][a.i][8]}return this.openLex(a,msg.focus23)}
- if(msg.kind==='draft'){this.remember23(msg.data.words23||[]);await this.plugin.saveData({...msg.data,ids58:init.saved.ids58,unmatched58:init.saved.unmatched58});return}
+ if(msg.kind==='draft'){init.saved.templates=msg.data.templates||{};this.remember23(msg.data.words23||[]);await this.plugin.saveData({...msg.data,ids58:init.saved.ids58,unmatched58:init.saved.unmatched58});return}
  if(msg.kind==='open'){if((known.has(msg.path)||readable.has(msg.path)||msg.path.startsWith(ROOT))&&v.getAbstractFileByPath(msg.path))await this.app.workspace.openLinkText(msg.path+(msg.heading&&typeof msg.heading==='string'?'#'+msg.heading:''),'',true);else new Notice('还没有此笔记，请先确认写入。');return}
  if(msg.kind!=='write')return
  let changes=[]
  for(let x of msg.entries){
+ if(x.typeNote){if(changes.some(y=>y.path===x.path))throw Error('重复的题型笔记');changes.push(changeNote41(notes41,x));continue}
  if(x.path.startsWith('题库/')&&!v.getAbstractFileByPath(x.path))throw Error('原题已移除，请刷新题库')
  if((x.path.startsWith('技巧/')&&!templates.includes(x.path))||!known.has(x.path)||changes.some(y=>y.path===x.path))throw Error('未知或重复的笔记路径')
  let old=known.get(x.path),next=templates.includes(x.path)?prepareTemplate(x.raw,x.refs):questionBody(old,x)
@@ -598,20 +915,20 @@ function viewBridge(view){view.listen=()=>listReview();if(view.pendingReview)fra
  let backup=dir+'/last-backup.json'
  await v.adapter.write(backup,JSON.stringify({time:new Date().toISOString(),files:changes.map(({path,old})=>({path,old}))}))
  await applyBatch(v,changes)
- for(let c of changes)known.set(c.path,c.next)
+ for(let c of changes){if(notes41.has(c.path))notes41.get(c.path).raw=c.next;else known.set(c.path,c.next)}
  }
  respond({kind:'written',n:changes.length})
  }
  let receive58=event=>{
  if(event.source!==frame.contentWindow||!event.data?.kind)return
  if(event.data.kind==='pic58'){
- let n=event.data.n
- if(typeof n!=='string'||!/^[\w.-]+\.(png|jpg|jpeg|webp|gif)$/i.test(n))return
- let file=v.getAbstractFileByPath('题库图片/'+(n.startsWith('formula')?'公式图/':'题目图/')+n)
- let send=url=>respond({kind:'img58',n,url})
- if(!file)return send('')
- v.readBinary(file).then(buf=>send('data:image/'+n.split('.').pop().replace(/^jpg$/,'jpeg')+';base64,'+(arrayBufferToBase64?arrayBufferToBase64(buf):btoa(Array.from(new Uint8Array(buf),n=>String.fromCharCode(n)).join(''))))).catch(()=>send(''))
- return
+ let n=event.data.n;image34(v,n).catch(()=> '').then(url=>respond({kind:'img58',n,url}));return
+
+
+
+
+
+
  }
 
  let msg=event.data
@@ -624,10 +941,11 @@ if(root.ownerDocument?.createElement&&root.style&&root.ownerDocument.createEleme
  const make=t=>root.ownerDocument.createElement(t),rail=make('div'),names=['圈读','资料馆','技巧','历史','词典','卷子精读','蒙题模式','考试模式','听复习','操作']
  this.removed26=id=>reader?.contentWindow?.postMessage({kind:"erased26",id},"*");let reader=null,visible=5,article=dir+'/article25.json'
  root.style.cssText='position:relative;padding-left:68px!important;box-sizing:border-box;height:100%;overflow:hidden'
- rail.style.cssText='position:absolute;left:0;top:0;bottom:0;width:68px;display:flex;flex-direction:column;gap:4px;background:#123d39;padding:8px 4px;overflow-y:auto;overflow-x:hidden;touch-action:pan-y;scrollbar-width:thin;box-sizing:border-box'
+ rail.style.cssText='position:absolute;left:0;top:0;bottom:0;width:68px;display:flex;flex-direction:column;gap:2px;background:#123d39;padding:8px 4px;overflow-y:auto;overflow-x:hidden;touch-action:pan-y;scrollbar-width:none;box-sizing:border-box'
  const label=make('strong');label.textContent='砚山';label.style.cssText='text-align:center;color:#efdeb5;padding:10px 0;font-size:18px';label.style.flexShrink='0';rail.append(label)
+ label.innerHTML='<svg viewBox="0 0 44 38" fill="none" width="38" style="display:block;margin:auto"><path d="M3 31L16 7l7 13 5-9 13 20H3M13 31l8-14 8 14" stroke="#efdeb5" stroke-width="2.5" stroke-linejoin="round"/><circle cx="32" cy="5" r="3" fill="#e3946c"/></svg>砚山';label.style.cursor='pointer';label.title='学习进度 · 每日任务 · 考试倒计时';label.tabIndex=0;label.setAttribute('role','button');label.onclick=()=>{this.closeLex?.();if(reader)reader.style.display='none';frame.style.display='block';respond({kind:'home34'})};label.onkeydown=ev=>{if(ev.key==='Enter')label.click()}
  let buttons=[]
- function select(i){visible=i;buttons.forEach((b,j)=>{b.style.background=i===j?'#39675f':'transparent';b.style.color=i===j?'white':'#c4d9d3'})}
+ function select(i){visible=i;explain28(['圈读','资料馆','书架','','词典','精读','笔','笔','听复习'][i]);buttons.forEach((b,j)=>{b.style.background=i===j?'#39675f':'transparent';b.style.color=i===j?'white':'#c4d9d3'})}
 
  async function shelf27(){
  const {catalog,raws}=await collect(),books=[],links=[]
@@ -641,15 +959,182 @@ if(root.ownerDocument?.createElement&&root.style&&root.ownerDocument.createEleme
  let m=line.match(/^> \[\[([^|#\]]+)(?:#[^|\]]*)?\|(.+) · (选项[A-D]|题干|问题|坑点|蒙题技巧)\]\]　([^　]+)/)
  if(!m)continue
  let p=m[1]+'.md',k=map.q.findIndex(a=>a.includes(p));if(k<0)continue
- refs.push({k,i:map.q[k].indexOf(p),chapter:heading,title:m[2],pos:m[3],label:m[4]})
+ refs.push({k,i:map.q[k].indexOf(p),chapter:heading,title:m[2],pos:m[3],label:m[4],txt:line.slice(m[0].length).trim()})
  }
  links.push({path:x.path,refs})
  }
  return {books,links,catalog}
  }
+  const link28=async (a,reply)=>{
+  const link=String(a.target||'').trim(),source=String(a.source||'')
+  if(!link||/[\u0000-\u001f]/.test(link))throw Error('链接为空或格式不正确')
+  if(/^https?:\/\//i.test(link)&&a.kind==='link28'){let url=webUrl(link);if(!url)throw Error('链接无效');root.ownerDocument.defaultView.open(url,'_blank','noopener');return}
+  if(/^[a-z][a-z0-9+.-]*:|^\/\//i.test(link))throw Error('仅支持库内文件和网页')
+  const cache=this.app.metadataCache,hash=link.indexOf('#'),name=hash<0?link:link.slice(0,hash),anchor=hash<0?'':link.slice(hash)
+  let file=name?(v.getAbstractFileByPath(name)||v.getAbstractFileByPath(name+'.md')||cache.getFirstLinkpathDest(name,source)):v.getAbstractFileByPath(source)
+  if(!file&&name.startsWith('.')){
+   let parts=source.split('/').slice(0,-1)
+   for(let bit of name.split('/'))if(bit==='..')parts.pop();else if(bit&&bit!=='.')parts.push(bit)
+   file=cache.getFirstLinkpathDest(parts.join('/'),source)
+  }
+  if(a.kind==='embed28'&&/\.(png|jpe?g|gif|webp|bmp|avif)$/i.test(name)){
+   let image=await image34(v,name,file)
+   if(!image)throw Error('找不到引用图片')
+   return reply({kind:'embedded28',rid:a.rid,image})
+  }
+  if(!file?.extension)throw Error('没有找到 '+link+'，请检查路径或刷新书架')
+  if(a.kind==='link28'){
+   if(a.read&&!anchor){if(editing28)throw Error('请先保存或取消当前章节编辑')
+    const k=map.q.findIndex(q=>q.includes(file.path))
+    if(k>=0){
+     if(reader)reader.style.display='none'
+     frame.style.display='block';select(5)
+     return respond({kind:'nav25',ref:{k,i:map.q[k].indexOf(file.path),pos:'题干'}})
+    }
+    new Notice('该题尚未加载，已改为打开原文')
+   }
+   if(!anchor&&file.path.startsWith('题库/')&&file.extension==='md'){
+    return this.app.workspace.getLeaf('tab').openFile(file,{state:{mode:'preview'}})
+   }
+   return this.app.workspace.openLinkText(file.path+anchor,source,true)
+  }
+  if(file.extension!=='md')throw Error('点击链接在 Obsidian 中查看附件')
+  let text=await v.cachedRead(file)
+  if(anchor){
+   let data=cache.getFileCache(file),part=data&&require('obsidian').resolveSubpath(data,anchor)
+   if(!part)throw Error('找不到标题或块 '+anchor)
+   let first=part.block||part.current||part.start,after=part.next
+   if(!first?.position)throw Error('该引用请在原文中查看')
+   text=text.slice(first.position.start.offset,part.block?first.position.end.offset:after?.position.start.offset)
+  }
+  reply({kind:'embedded28',rid:a.rid,text,path:file.path})
+ }
+ const handleSkill28=(a,reply)=>link28(a,reply).catch(err=>{
+  if(a.kind==='embed28')reply({kind:'embedded28',rid:a.rid,error:err.message})
+  else new Notice(err.message)
+ })
+ const note28={书架:['按题型合并','从技巧文件夹读取老师与题型。同题型只放一张封面，切换老师后按章节名定位。','路径 → 老师 → 题型 → 章节','技巧/老师/题型.md','teacher · question_type · # 一级标题'],
+  双链:['双链与引用','题名打开原文，精读按钮查找同一文件在试卷中的位置。嵌入在进入视野时读取。','当前文件 → 解析路径和锚点 → 在库内定位 → 显示内容','引用原文件，不复制笔记','[[路径|别名]] · #标题 · #^块 · ![[引用]]'],
+  归档:['精读归档','读当前老师的技巧分类，按所选章节和标签写回，保存题目原句与回链。','题号 → 老师 → 章节 → 分类 → 原题回链','技巧/老师/题型.md','techPath · tags · chapter · label · txt'],
+  精读:['卷子精读','按题库文件的题型匹配方法，单指左右换题。打开技巧卡片可归档。','卷名 → 题号 → 题型 → 老师笔记','题库/地区/年份/题号.md','question_no · question_type · techPath'],
+  笔:['笔与手势','双指轻点在 380 毫秒内抬起，移动不超过 14 像素。单指横滑至少 64 像素，横向至少是纵向的 1.6 倍。','区分笔与手指 → 判断轨迹 → 匹配文字 → 标注或收词','插件目录/data.json 或 article25.json','pointerType · points · pen24'],
+  圈读:['文章圈读','圈同一行的词后统一审核。擦除待审标注不会删掉已入库词。','选中原文 → 校正范围 → 统一收录 → 写入出处','考公词典/分类/词条.md','notes · pending · entry · parts'],
+  资料馆:['资料馆','语录匹配习近平及指出、强调、提出、表示、讲话等提示词。中共会议与历史还会比对词典里的名称和别名。点击刷新后更新。','文档与解析 → 关键词 → 去重 → 日期排序','插件目录/archive33.json','text · part · date · aliases'],
+  图推:['图推专项','按解析中的位置规律、数量规律、空间重构等词初分，排除「无明显」「没有明显」。一笔画归数量，对称性归属性。卷外图单独保存。','图形推理 → 题目图片 → 原题','资料馆/图推专项/卷外收集','question_type · 图片文件名'],
+  词典:['词典','同名词条补充出处，新词默认待复习。','待审 → 查重 → 写入词条','考公词典/分类/词条.md','name · refs · review'],
+  听复习:['听复习','按文件夹选择内容，根据今日任务累计进度。','选目录 → 提取段落 → 朗读 → 记录','插件目录/data.json','plan34 · days · goals']}
+  Object.assign(note28,{
+  馆藏文件:['馆藏文件','默认打开书架。单击侧面书封切换，点击中间书封进入圈读。展开笔记可定位原句。','获取文档 → 分组 → 切换书封 → 显示摘录','资料馆/来源网站/文章名.md · 插件目录/article25.json','page · chapters · notes · pending'],
+  网页卡片:['网页卡片','先浏览官网，进入文章后下载。保留标题、列表、表格和链接；可下载的官网图片存为本地附件。','官网 → 具体文章 → 提取结构 → 保存 Markdown → 馆藏圈读','资料馆/网站名/年份/文章名.md','url · title · published · markdown · images · source'],
+  图推方法:['图推方法研究','先读 tags，未命中时从解析匹配前三个候选规律，人工修改优先。考频按当前题目计数，薄弱分析仅用方法图内作答。','本库图推题 → tags 或解析候选 → 交叉图 / 立体图 → 改类与试做 → 保存研究记录','插件目录/graph30.json（保留上一版 graph30.json.bak）','path · tags · groups · notes · meta · historyMap；图片按需读取，不重复入存储'],
+  粘贴收集:['粘贴收集','图片默认入卷外。地址按 bilibili.com、youtube.com、youtu.be、.mp4 等区分。正文先匹配会议、全会、大会，再识别图推、历史、政治资料。','识别剪贴板内容 → 分类 → 创建文件 → 显示路径','资料馆/粘贴收集 或 资料馆/图推专项/卷外收集','files · text/plain · 图片类型'],
+  视频资源:['视频资源','合并收藏链接和资料馆内的 mp4、mov、webm、m4v 文件。','读取视频 → 卡片 → 打开链接或本地文件','资料馆/ · 插件目录/videos34.json','title · url · group · path'],
+  习近平语录:['习近平语录','同句出现习近平，且其后 90 字内出现指出、强调、提出、表示、说、要求、讲话、阐述、谈到、认为、寄语、阐明、明确或冒号引号。可能含转述。','解析和库内原文 → 判断语境 → 会议和日期 → 手动刷新','插件目录/archive33.json','text · date · part · title'],
+  中共重要会议:['中共重要会议','按会议词条集中的名称、别名和词典内重要会议目录匹配。只在点击刷新时重建汇总。','读会议词条 → 逐句检索 → 去重 → 排序',meetingFile33,'name · aliases · part · sort'],
+  历史:['历史','从考公词典的历史、历史事件和中国历史目录匹配文件名、标题与别名。','读词典 → 找原句 → 标出处 → 日期排序','考公词典/历史事件/ 等目录','title · aliases · date · path'],
+  表述演变:['表述演变','排除题面，合并圈读中主动摘入的表述。搜索可用空格分隔，选两条比较不同分句。','圈读摘入或刷新 → 搜主题 → 按日期 → 逐句对读','插件目录/article25.json · archive33.json','phrase28 · name · text · date'],
+  历史四种读法:['历史四种读法','同一份纪年表按年、人物、国家和地点切换。未知日期单独展示。','导入纪年表 → 读取起止年 → 按视角分组','插件目录/article25.json','history · 起年 · 止年 · 人物 · 国家 · 地点'],
+  相似例题:['相似例题','只找相同题型。优先显示解析中提到该章节的题目，未命中时列为同题型参考。','排除本题 → 比对题型 → 匹配解析 → 跳回原题','题库/地区/年份/题号.md','question_type · 解析 · question_no']
+ })
+
+ let dev28=null,locked28=false,last28='精读',lastPath29=''
+ function explain28(key,path=''){
+  if(!Object.hasOwn(note28,key))return
+  last28=key;lastPath29=path
+  if(!dev28||locked28)return
+  let [title,why,flow,where,fields]=note28[key],body=dev28.lastChild
+  body.replaceChildren()
+  for(let [tag,t] of [['h4',title],['p',why],['div',flow],['h5','使用字段'],['code',fields],['h5','文件位置'],['code',path||where]]){
+   let x=make(tag);x.textContent=t;if(tag==='div')x.style.cssText='color:var(--text-accent);font-weight:600;white-space:pre-line;line-height:1.55',x.textContent=t.split(' → ').join('\n ↓ \n')
+   body.append(x)
+  }
+  if(!['习近平语录','中共重要会议','历史','表述演变','资料馆'].includes(key))return
+  let details=make('details'),titleEl=make('summary'),input=make('textarea'),btn=make('button'),out=make('div')
+  titleEl.textContent='查关键词与试匹配';titleEl.style.cssText='margin-top:14px;cursor:pointer;font-weight:600'
+  input.placeholder='输入一句原文，只测试，不写入';input.style.cssText='width:100%;height:80px;margin:10px 0'
+  btn.textContent='试匹配';out.style.cssText='white-space:pre-wrap;padding:8px 0'
+  btn.onclick=async()=>{
+   btn.disabled=true
+   try{
+    let text=input.value.trim().slice(0,3000)
+    let {rows,terms}=await scan33(v,[],()=>{},{text})
+    let type=key==='历史'?2:key==='中共重要会议'?1:0
+    let list=terms.filter(x=>x.kind===type)
+    out.textContent=(rows.length?rows.map(x=>['语录','会议','历史'][x.kind]+' · '+x.name+' · '+(x.date||'时间待考')).join('\n'):text?'未命中。可检查人名、引述词和别名。':'请输入原句后再测试。')+'\n\n'+(type?'词条及别名 · '+list.length+' 条\n'+list.map(x=>x.keys.join(' / ')).join('\n'):'原文、解析与圈读可匹配语录。题面不纳入语录。')
+   }catch(err){out.textContent=err.message}finally{btn.disabled=false}
+  }
+  details.append(titleEl,input,btn,out);body.append(details)
+
+ }
+ function toggleDev28(){
+  if(dev28){dev28.remove();dev28=null;root.classList.remove('dev29-open');return}
+  dev28=make('div');dev28.style.cssText='position:absolute;right:14px;top:65px;width:min(284px,70%);background:var(--background-primary);box-shadow:0 6px 32px #0003;border:1px solid var(--background-modifier-border);border-radius:16px;z-index:105;padding:13px;font-size:13px;overflow-wrap:anywhere'
+  let head=make('div'),body=make('div');head.textContent='⠿ 开发模式　';head.style.cssText='cursor:move;touch-action:none';body.style.cssText='max-height:55vh;overflow:auto'
+  for(let [t,fn] of [['固定',e=>{locked28=!locked28;e.target.textContent=locked28?'跟随':'固定';if(!locked28)explain28(last28,lastPath29)}],['收起',e=>{body.hidden=!body.hidden;e.target.textContent=body.hidden?'展开':'收起'}],['×',toggleDev28]]){
+   let b=make('button');b.textContent=t;b.onclick=fn;head.append(b)
+  }
+  head.onpointerdown=e=>{
+   if(e.target!==head)return
+   head.setPointerCapture(e.pointerId);let x=dev28.offsetLeft-e.clientX,y=dev28.offsetTop-e.clientY
+   root.classList.remove('dev29-open')
+   head.onpointermove=v=>{dev28.style.left=Math.max(0,Math.min(root.clientWidth-dev28.offsetWidth,x+v.clientX))+'px';dev28.style.top=Math.max(0,Math.min(root.clientHeight-50,y+v.clientY))+'px'}
+   head.onlostpointercapture=()=>head.onpointermove=null
+  }
+  dev28.append(head,body);root.append(dev28);root.classList.add('dev29-open');locked28=false;explain28(last28,lastPath29)
+ }
+
+ const outside28='资料馆/图推专项/卷外收集'
+ let graphCache28=[]
+ async function resources28(a,reply){
+  if(a.kind==='graphs28'){
+   graphCache28=[]
+   for(let [k,rows] of init.banks.entries())for(let [i,row] of rows.entries()){
+    if(!/图形推理|图推/.test(row[0]))continue
+    let pics=[...new Set([...([row[1],row[2],...row[3]].join('\n')).matchAll(/〔图:([^〕]+)〕/g)].map(x=>x[1]))]
+    if(pics.length){let path=map.q[k][i],file=v.getAbstractFileByPath(path),cache=(file?this.app.metadataCache.getFileCache(file):null)||{};graphCache28.push({k,i,pics,year:init.papers[k].year,region:init.papers[k].region,paper:init.papers[k].name,tags30:[...(Array.isArray(cache.frontmatter?.tags)?cache.frontmatter.tags:[cache.frontmatter?.tags||'']),...(cache.tags||[]).map(t=>t.tag)].join(' '),stem:row[1],ask:row[2],options:row[3],answer:row[10],why:row[5],analysis:[...new Set([...row[5].matchAll(/〔图:([^〕]+)〕/g)].map(x=>x[1]))],title:init.papers[k].year+' '+init.papers[k].region+' · 第 '+row[8]+' 题',path})}
+   }
+   for(let f of v.getFiles().filter(f=>f.path.startsWith(outside28+'/')&&/\.(png|jpg|jpeg|gif|webp)$/i.test(f.path)))graphCache28.push({outside:true,pics:[f.path],title:f.basename,path:f.path})
+   reply({kind:'graphs28',rows:graphCache28});return
+  }
+  if(a.kind==='graphImage28'){
+   let x=graphCache28[a.index],file=x?.pics[a.part]||x?.analysis?.[a.part-x.pics.length]
+   if(!file)return
+   let image=await image34(v,file,x.outside?v.getAbstractFileByPath(file):null)
+   reply({kind:'graphImage28',id:a.id,image});return
+  }
+   if(a.kind==='loadGraph30'){
+    let path=dir+'/graph30.json',state=null
+    if(await v.adapter.exists(path)){state=JSON.parse(await v.adapter.read(path));if(state.schema!==1||!Array.isArray(state.bank))throw Error('图推研究数据格式不符，请检查 '+path)}
+    reply({kind:'loadedGraph30',state});return
+   }
+   if(a.kind==='saveGraph30'){
+    let path=dir+'/graph30.json',state=a.state,raw=JSON.stringify(state)
+    if(state?.schema!==1||!Array.isArray(state.bank)||!state.groups||typeof state.groups!=='object'||raw.length>12000000)throw Error('图推研究数据不完整或超过 12 MB，请先导出备份')
+    if(await v.adapter.exists(path))await v.adapter.write(path+'.bak',await v.adapter.read(path))
+    await v.adapter.write(path,raw);reply({kind:'savedGraph30',revision:a.revision,path});return
+   }
+   if(a.kind==='graphPictures30'){
+    let x=graphCache28[a.index];if(!x||x.outside||x.path!==a.id)throw Error('题图来源已变化，请重新打开方法图')
+    let images=[];for(let f of x.pics.slice(0,12)){let src=await image34(v,f);if(src)images.push(src)}
+    reply({kind:'graphPictures30',id:a.id,images});return
+   }
+   const binary=a.buf instanceof ArrayBuffer
+  const text=String(a.text||'').trim(),url=webUrl(text)
+  let group=binary?outside28:/^https?:\/\/\S+$/i.test(text)&&url?'资料馆/粘贴收集/'+(/bilibili\.com|youtu\.be|youtube\.com|\.mp4\b/i.test(url)?'视频链接':'网页链接'):'资料馆/粘贴收集/'+(/会议|全会|大会/.test(text)?'会议资料':/图形推理|折纸盒|展开图|一笔画/.test(text)?'图推资料':/朝代|历史|遗址|战国|商鞅|河姆渡/.test(text)?'历史资料':/习近平|国务院|党中央|政府工作报告/.test(text)?'政治资料':'文字摘录')
+  if(binary&&(!['png','jpeg','webp','gif'].includes(a.ext)||a.buf.byteLength>20*1024*1024))throw Error('请使用 20 MB 以内的 PNG、JPG、GIF 或 WebP')
+  if(!binary&&(!text||text.length>500000))throw Error('请粘贴有效的正文或链接')
+   let groupDir28=''
+   for(let bit of group.split('/')){groupDir28+=(groupDir28?'/':'')+bit;if(!v.getAbstractFileByPath(groupDir28))await v.createFolder(groupDir28)}
+   let path=groupDir28+'/'+new Date().toISOString().replace(/[:.]/g,'-')+'-'+Math.random().toString(36).slice(-4)+'.'+(binary?a.ext:'md')
+  if(binary)await v.createBinary(path,a.buf)
+  else await v.create(path,'# '+group.split('/').pop()+'\n\n'+text+'\n')
+  reply({kind:'collected28',path})
+ }
+
  const icons27=['book-open','landmark','library','history','notebook-text','file-text','pencil','clipboard-list','headphones','circle-help']
 
  async function page25(i,focus,ok=false){
+ if(editing28&&reader?.style.display!=='none')return new Notice('请先保存或取消当前章节编辑')
  if(!ok&&[5,6,7].includes(visible)&&[0,1,2,3,4].includes(i)&&frame.style.display!=='none'){respond({kind:'leave32',target:i});return}
  this.closeLex?.()
  if(reader)reader.style.display='none'
@@ -660,20 +1145,118 @@ if(root.ownerDocument?.createElement&&root.style&&root.ownerDocument.createEleme
  let shelfData=i===2?await shelf27():null;if(visible!==i)return; if(!reader){
  let s=(await snapshot(v)).state,initial=await v.adapter.exists(article)?JSON.parse(await v.adapter.read(article)):{}
  reader=make('iframe');reader.title='圈读与资料馆';reader.setAttribute('sandbox','allow-scripts allow-downloads allow-popups')
- reader.srcdoc=(await v.adapter.read(dir+'/reader.html')).replace('/*reader25*/',()=>JSON.stringify({initial,entries:s.entries,folders:s.folders,i,shelfData}).replaceAll('<','\\u003c'))
+ reader.srcdoc=(await v.adapter.read(dir+'/reader.html')).replace('/*reader25*/',()=>JSON.stringify({sites34,initial,entries:s.entries,folders:s.folders,i,shelfData}).replaceAll('<','\\u003c'))
  root.appendChild(reader)
  }else{reader.style.display='block';reader.contentWindow.postMessage({kind:'reader25',i,shelfData},'*')}
  return
  }
  respond({kind:'nav25',n:[-1,-1,3,-1,-1,0,1,2,4,5][i]})
  }
- names.forEach((n,i)=>{let b=make('button');b.textContent=n;b.style.cssText='display:flex;flex-direction:column;gap:4px;justify-content:center;align-items:center;flex:1 0 57px;min-height:57px;max-height:66px;width:60px;font-size:12px;box-shadow:none;border:0;padding:0;border-radius:9px';let icon=make('span');require('obsidian').setIcon(icon,icons27[i]);icon.style.cssText='display:flex;--icon-size:20px';b.prepend(icon);b.setAttribute('aria-label',n);b.onclick=()=>page25.call(this,i).catch(err=>{frame.style.display='block';new Notice(err.message)});rail.append(b);buttons.push(b)})
+ names.push('开发模式');icons27.push('code-xml');names[2]='技巧宝典';;[5,0,1,2,4,6,7,8,10,9].forEach(i=>{let n=names[i];let b=make('button');b.textContent=n;b.style.cssText='display:flex;flex-direction:column;gap:4px;justify-content:center;align-items:center;flex:0 0 clamp(48px,calc((100dvh - 212px)/10),68px);min-height:48px;width:60px;font-size:12px;box-shadow:none;border:0;padding:0;border-radius:9px';let icon=make('span');require('obsidian').setIcon(icon,icons27[i]);icon.style.cssText='display:flex;--icon-size:20px';b.prepend(icon);b.setAttribute('aria-label',n);b.onclick=i===10?toggleDev28:()=>page25.call(this,i).catch(err=>{frame.style.display='block';new Notice(err.message)});rail.append(b);buttons[i]=b})
  select(5);root.appendChild(rail)
+ let editing28=false,indexing33=false
+ let activeRequest34=0,lastPage34=null
  let listener=ev=>{
  let a=ev.data
+ if(!a||ev.source!==frame.contentWindow&&(!reader||ev.source!==reader.contentWindow))return
+ const reply28=x=>ev.source.postMessage(x,'*')
+ if(a.kind==='explain28'){explain28(a.key,a.path);return}
+ if(a.kind==='link28'||a.kind==='embed28'){if(a.kind==='link28')explain28('双链',a.target);handleSkill28(a,reply28);return}
  if(ev.source===frame.contentWindow&&a?.kind==='go32'&&[0,1,2,3,4].includes(a.target)){page25.call(this,a.target,null,true).catch(err=>new Notice(err.message));return}
  if(ev.source===frame.contentWindow&&a?.kind==='active25'&&frame.style.display!=='none'&&visible!==8)select([5,6,7,2][a.n]??5)
  if(!reader||ev.source!==reader.contentWindow)return
+ if(a.kind==='readerActive29'&&reader.style.display!=='none'&&[0,1,2].includes(a.i)){select(a.i);return}
+ if(a.kind==='dev29'){toggleDev28();return}
+ if(a.kind==='study29'){reader.style.display='none';frame.style.display='block';select(5);return}
+ if(a.kind==='editing28'){editing28=!!a.busy;return}
+ if(a.kind==='shelf28'){page25.call(this,2,null,true).catch(e=>new Notice(e.message));return}
+ if(a.kind==='saveSkill28'){
+  this.queue=this.queue.then(async()=>{
+   if(!templates.includes(a.path))await updateCatalog()
+   if(init.saved.templates?.[init.catalog.find(x=>x.path===a.path)?.id])throw Error('精读有未保存的技巧修改，请先处理')
+   await execute({...a,kind:'section57'},response=>{
+    reply28({...response,kind:'saved28'})
+    for(let x of init.catalog)if(x.path===a.path)x.raw=response.raw
+    respond({kind:'skillUpdate28',path:a.path,raw:response.raw})
+   })
+  }).catch(e=>reply28({kind:'saved28',path:a.path,error:e.message}));return
+ }
+ if(['collect28','graphs28','graphImage28','loadGraph30','saveGraph30','graphPictures30'].includes(a.kind)){
+  this.queue=this.queue.then(()=>resources28.call(this,a,reply28)).catch(e=>reply28({kind:a.kind==='saveGraph30'?'savedGraph30':a.kind==='graphPictures30'?'graphPictures30':'resourceError28',revision:a.revision,id:a.id,error:e.message}));return
+ }
+ if(a.kind==='editWeb30'){
+  this.queue=this.queue.then(async()=>{let close=await editWeb30(this.app,v,a.path,root,()=>reply28({kind:'refreshBooks37'}));this.clean58.push(close)}).catch(e=>new Notice(e.message));return
+ }
+ if(a?.kind==='original37'){try{original37(root,v,a.url,msg=>reader.contentWindow.postMessage(msg,'*'))}catch(err){new Notice(err.message)}return}
+ if(['books34','fetch34','saveWeb34','export34','addVideo34','videos34','playVideo34','removeVideo34'].includes(a?.kind)){
+  let reply=msg=>reader.contentWindow?.postMessage(msg,'*')
+  if(a.kind==='fetch34'){
+   activeRequest34=a.rid;lastPage34=null
+   fetch34(a.url,root.ownerDocument).then(page=>{
+    if(activeRequest34===a.rid){lastPage34=page;reply({kind:'web34',rid:a.rid,page})}
+   }).catch(err=>reply({kind:'web34',rid:a.rid,error:err.message}))
+   return
+  }
+  this.queue=this.queue.then(async()=>{
+   if(a.kind==='export34'){
+    let path=await save34(v,a.page)
+    return new Notice('已保存至 '+path)
+   }
+   if(a.kind==='books34')return reply({kind:'books34',items:await books34(v)})
+   if(a.kind==='saveWeb34'){
+    if(a.rid!==activeRequest34||!lastPage34)throw Error('请重新打开文章')
+    let path=await save34(v,lastPage34),book=(await books34(v)).find(x=>x.path===path)
+    if(!book)throw Error('已保存，请重新打开资料馆')
+    return reply({kind:'web34',rid:a.rid,book})
+   }
+   let file=dir+'/videos34.json',list=await v.adapter.exists(file)?JSON.parse(await v.adapter.read(file)):[]
+   let local=v.getFiles().filter(f=>/^资料馆\/.+\.(mp4|mov|webm|m4v)$/i.test(f.path))
+   if(a.kind==='playVideo34'){
+    let video=local.find(x=>x.path===a.path)
+    if(video)return this.app.workspace.getLeaf(true).openFile(video)
+    throw Error('未找到视频')
+   }
+   if(a.kind==='addVideo34'){
+    let url=webUrl(a.url.trim()),title=a.title.trim(),group=a.group.trim()||'视频链接'
+    if(!url||!title)throw Error('请填写标题和完整视频链接')
+    if(list.some(x=>x.url===url))throw Error('已收藏该链接')
+    list.unshift({title,group,url})
+   }
+   if(a.kind==='removeVideo34')list=list.filter(x=>x.url!==a.url)
+   if(a.kind!=='videos34')await v.adapter.write(file,JSON.stringify(list))
+   reply({kind:'video34',list:[...list,...local.map(x=>({title:x.basename,group:x.parent.path,path:x.path}))]})
+  }).catch(err=>{new Notice(err.message);reply({kind:a.kind==='saveWeb34'?'web34':'video34',rid:a.rid,error:err.message})})
+  return
+ }
+
+ if(['load33','scan33','terms33','source33'].includes(a?.kind)){
+  const reply=obj=>reader?.contentWindow?.postMessage(obj,'*'),cache=dir+'/archive33.json'
+  ;(async()=>{
+   if(a.kind==='source33'){
+    const f=v.getAbstractFileByPath(a.path)
+    if(f?.extension==='md')await this.app.workspace.getLeaf(true).openFile(f)
+    else new Notice('原文已移动，请刷新汇总')
+    return
+   }
+   if(a.kind==='terms33')return this.app.workspace.getLeaf(true).openFile(await terms33(v))
+   if(indexing33)return
+   if(a.kind==='load33'){
+    if(await v.adapter.exists(cache)){
+     let index=JSON.parse(await v.adapter.read(cache))
+     if(!indexing33)reply({kind:'index33',index})
+    }
+    return
+   }
+   indexing33=true
+   try{
+    let index=await scan33(v,a.articles,(i,n)=>reply({kind:'progress33',text:'正在读取 '+i+' / '+n}))
+    await v.adapter.write(cache,JSON.stringify(index))
+    reply({kind:'index33',index})
+   }finally{indexing33=false}
+  })().catch(err=>reply({kind:'index33',error:'资料馆 · '+err.message}))
+  return
+ }
+
  if(a?.kind==='back27'){reader.style.display='none';frame.style.display='block';select(5);respond({kind:'nav25',ref:a.ref});return}
  if(a?.kind==='edit27'){if(v.getAbstractFileByPath(a.path)&&a.path.startsWith('技巧/'))this.app.workspace.openLinkText(a.path,'',true);return}
  if(a?.kind==='lex27'){page25.call(this,4,a.id);return}
@@ -691,6 +1274,21 @@ if(root.ownerDocument?.createElement&&root.style&&root.ownerDocument.createEleme
 }
 module.exports=class extends Plugin{
  onload(){
+ // Legacy question exports refer to a different attachment root. Repair only the
+ // reading view, keeping the original Markdown and its offsets intact.
+ this.registerMarkdownPostProcessor((el,ctx)=>{
+  if(!ctx.sourcePath.startsWith('题库/'))return
+  for(let img of el.querySelectorAll('img[src]')){
+   let src=img.getAttribute('src')
+   try{src=decodeURIComponent(src)}catch{continue}
+   let match=src.match(/(?:^|\/)90-图片\/(题目图|公式图)\/([^/?#]+\.(?:png|jpe?g|webp|gif))(?:[?#].*)?$/i)
+   if(!match||/^https?:/i.test(src))continue
+   let vault=this.app.vault,path=match[1]+'/'+match[2]
+   if(vault.getAbstractFileByPath('90-图片/'+path))continue
+   let file=vault.getAbstractFileByPath('题库图片/'+path)
+   if(file?.extension)img.src=vault.getResourcePath(file)
+  }
+ })
  this.app.workspace.onLayoutReady(()=>{
  const {workspace,vault}=this.app
  for(let leaf of workspace.getLeavesOfType('markdown')){

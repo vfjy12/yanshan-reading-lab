@@ -1,1 +1,8 @@
 .workspace-leaf-content[data-type="yanshan-reading-lab"] .view-content.ys-frame {padding:0;overflow:hidden;height:100%}.ys-frame>iframe{display:block;width:100%;height:100%;border:0;background:var(--background-primary);}
+.ys-frame{container-type:inline-size}
+.ys-web30{position:absolute;inset:0;z-index:115;background:var(--background-primary);display:flex;flex-direction:column}.ys-webbar30{display:flex;align-items:center;gap:8px;padding:12px;flex-wrap:wrap;border-bottom:1px solid var(--background-modifier-border)}.ys-webbar30 span{font-size:12px;color:var(--text-muted);overflow-wrap:anywhere}.ys-webpanes30{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);flex:1;min-height:0}.ys-webpanes30>div,.ys-webpanes30>textarea{padding:24px;overflow:auto;min-width:0;resize:none;margin:0;border:0;border-radius:0}.ys-webpanes30>textarea{border-left:1px solid var(--background-modifier-border);font:14px/1.7 var(--font-monospace)}
+.yanshan-web-article.markdown-preview-view .markdown-preview-sizer{max-width:820px}.yanshan-web-article .markdown-preview-section{font-size:18px;line-height:1.95}.yanshan-web-article h1{text-align:center;font-size:1.8em}.yanshan-web-article img{display:block;max-width:100%;margin:20px auto}.yanshan-web-article h2{margin-block:1.6em .8em}
+@container(max-width:600px){.ys-webpanes30{grid-template-columns:1fr;grid-template-rows:1fr 1fr}.ys-webpanes30>div,.ys-webpanes30>textarea{padding:16px}}
+@container (min-width: 970px){
+ .ys-frame.dev29-open>iframe[title="圈读与资料馆"]{width:calc(100% - 306px)}
+}
